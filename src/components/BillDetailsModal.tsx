@@ -16,6 +16,8 @@ import { toast } from '@/components/ui/sonner';
 import { DatePicker } from '@/components/ui/date-picker';
 import { TimePicker } from '@/components/ui/time-picker';
 import { PrintReceipt } from './PrintReceipt';
+import { ServiceUnitModal, ServiceUnitsTable } from './ServiceUnitModal';
+import { CustomService } from '../types';
 
 export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean, onClose: () => void, billId: string | null }) {
   const { bills, updateBill, updateInventoryQty, inventory, currentUser, preferences } = useStore();
@@ -34,8 +36,8 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
   const [returnModalItem, setReturnModalItem] = useState<any>(null);
   const [showReturnAll, setShowReturnAll] = useState(false);
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
-  const [newServiceName, setNewServiceName] = useState('');
-  const [newServicePrice, setNewServicePrice] = useState('');
+  const [editingService, setEditingService] = useState<CustomService | null>(null);
+  const [serviceToDelete, setServiceToDelete] = useState<CustomService | null>(null);
   const [selectedDaysOption, setSelectedDaysOption] = useState<'floor' | 'ceil'>('ceil');
   
   // Reset selection when modal closes or opens
@@ -261,56 +263,70 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
   };
 
   const handleAddCustomService = () => {
+    setEditingService(null);
     setIsServiceModalOpen(true);
   };
 
-  const confirmAddCustomService = () => {
-    if (!newServiceName.trim()) {
-      toast.error('Service name is required');
-      return;
-    }
-    const price = Number(newServicePrice) || 0;
-    
-    const newService = { id: `SRV-${Date.now()}`, name: newServiceName, price };
-    const newCustomServices = [...(bill.customServices || []), newService];
-    
-    const newTotalCost = bill.totalCost + price;
-    
+  const handleEditCustomService = (service: CustomService) => {
+    setEditingService(service);
+    setIsServiceModalOpen(true);
+  };
+
+  const handleSaveServiceUnit = (savedService: CustomService) => {
+    const existingList = bill.customServices || [];
+    const existing = existingList.find(s => s.id === savedService.id);
+    const priceDiff = existing ? savedService.price - existing.price : savedService.price;
+
+    const newCustomServices = existing
+      ? existingList.map(s => (s.id === savedService.id ? savedService : s))
+      : [...existingList, savedService];
+
+    const newTotalCost = bill.totalCost + priceDiff;
+
     let newStatus = bill.status;
     const newRemaining = newTotalCost - totalPaid - (bill.discount || 0);
     const allReturned = bill.items.every(i => (i.qtyReturned || 0) >= i.qtyIssued);
-    if (newRemaining > 0 && allReturned && bill.status === 'Settled') {
-      newStatus = 'Pending';
+    if (allReturned) {
+      if (newRemaining <= 0 && bill.status !== 'Settled') {
+        newStatus = 'Settled';
+      } else if (newRemaining > 0 && bill.status === 'Settled') {
+        newStatus = 'Pending';
+      }
     }
+
+    const itemsSummary = savedService.items?.length
+      ? ` [${savedService.items.map(i => `${i.name}${i.qty ? `: ${i.qty}` : ''}`).join(', ')}]`
+      : '';
 
     const newAuditLog = {
       timestamp: Date.now(),
-      action: 'Added Service',
+      action: existing ? 'Updated Service' : 'Added Service',
       employeeName: currentUser?.name || 'System',
-      details: `Added custom service: ${newServiceName} (₹${price})`
+      details: `${existing ? 'Updated' : 'Added'} service unit: ${savedService.name}${itemsSummary} (₹${savedService.price})`
     };
 
-    updateBill(bill.id, { 
+    updateBill(bill.id, {
       customServices: newCustomServices,
       totalCost: newTotalCost,
       status: newStatus,
       auditTrail: [...(bill.auditTrail || []), newAuditLog]
     });
-    
-    setNewServiceName('');
-    setNewServicePrice('');
+
+    setEditingService(null);
     setIsServiceModalOpen(false);
-    toast.success('Custom service added successfully');
+    toast.success(existing ? 'Service unit updated successfully' : 'Service unit added successfully');
   };
 
   const handleRemoveCustomService = (serviceId: string) => {
-    if (!window.confirm('Are you sure you want to remove this service?')) return;
-    const serviceToRemove = bill.customServices?.find(s => s.id === serviceId);
-    if (!serviceToRemove) return;
-    
-    const newCustomServices = bill.customServices?.filter(s => s.id !== serviceId) || [];
-    const newTotalCost = bill.totalCost - serviceToRemove.price;
-    
+    const target = bill.customServices?.find(s => s.id === serviceId);
+    if (target) setServiceToDelete(target);
+  };
+
+  const confirmRemoveCustomService = () => {
+    if (!serviceToDelete) return;
+    const newCustomServices = bill.customServices?.filter(s => s.id !== serviceToDelete.id) || [];
+    const newTotalCost = bill.totalCost - serviceToDelete.price;
+
     let newStatus = bill.status;
     const newRemaining = newTotalCost - totalPaid - (bill.discount || 0);
     const allReturned = bill.items.every(i => (i.qtyReturned || 0) >= i.qtyIssued);
@@ -322,16 +338,17 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
       timestamp: Date.now(),
       action: 'Removed Service',
       employeeName: currentUser?.name || 'System',
-      details: `${serviceToRemove.name} (₹${serviceToRemove.price})`
+      details: `${serviceToDelete.name} (₹${serviceToDelete.price})`
     };
 
-    updateBill(bill.id, { 
+    updateBill(bill.id, {
       customServices: newCustomServices,
       totalCost: newTotalCost,
       status: newStatus,
       auditTrail: [...(bill.auditTrail || []), newAuditLog]
     });
-    toast.success('Custom service removed');
+    setServiceToDelete(null);
+    toast.success('Service unit removed');
   };
 
   const handleApplyDiscount = () => {
@@ -638,6 +655,19 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
          text += `- ${i.name}: ${i.qtyIssued} sent`;
          if (i.qtyReturned > 0) text += ` (${i.qtyReturned} returned)`;
          text += `\n`;
+      });
+      text += `\n`;
+    }
+
+    if (bill.customServices && bill.customServices.length > 0) {
+      text += `*Services & Decorations:*\n`;
+      bill.customServices.forEach(s => {
+        text += `• *${s.name}* — ₹${s.price.toLocaleString('en-IN')}\n`;
+        if (s.items && s.items.length > 0) {
+          s.items.forEach(item => {
+            text += `   - ${item.name}${item.qty ? ` (${item.qty})` : ''}\n`;
+          });
+        }
       });
       text += `\n`;
     }
@@ -1636,8 +1666,8 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
                 <FileText className="w-5 h-5 text-purple-500" />
                 Services & Decorations
               </h3>
-              <Button size="sm" onClick={handleAddCustomService} className="bg-purple-100 text-purple-700 hover:bg-purple-200 border-none font-semibold">
-                <Plus className="w-4 h-4 mr-1" /> Add Service
+              <Button size="sm" onClick={handleAddCustomService} className="bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:hover:bg-purple-900/50 border-none font-semibold">
+                <Plus className="w-4 h-4 mr-1" /> Add Service Unit
               </Button>
             </div>
             
@@ -1646,30 +1676,11 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
                 No services or decorations added to this bill.
               </div>
             ) : (
-              <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-                <Table>
-                  <TableHeader className="bg-muted/50">
-                    <TableRow>
-                      <TableHead>Service Name</TableHead>
-                      <TableHead className="text-right w-32">Amount (₹)</TableHead>
-                      <TableHead className="w-16 text-center">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {bill.customServices.map(service => (
-                      <TableRow key={service.id}>
-                        <TableCell className="font-medium">{service.name}</TableCell>
-                        <TableCell className="text-right font-medium">₹{service.price.toLocaleString('en-IN')}</TableCell>
-                        <TableCell className="text-center">
-                          <Button variant="ghost" size="icon" onClick={() => handleRemoveCustomService(service.id)} className="w-8 h-8 text-destructive hover:bg-destructive/10">
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <ServiceUnitsTable
+                services={bill.customServices}
+                onEdit={handleEditCustomService}
+                onRemove={handleRemoveCustomService}
+              />
             )}
           </div>
 
@@ -2029,34 +2040,28 @@ export function BillDetailsModal({ isOpen, onClose, billId }: { isOpen: boolean,
             </div>
           </DialogContent>
         </Dialog>
-      {/* Add Custom Service Modal */}
-      <Dialog open={isServiceModalOpen} onOpenChange={setIsServiceModalOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogTitle>Add Custom Service</DialogTitle>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-2">
-              <Label>Service Name</Label>
-              <Input
-                placeholder="e.g. Flower Decoration"
-                value={newServiceName}
-                onChange={(e) => setNewServiceName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Price (₹)</Label>
-              <Input
-                type="number"
-                min="0"
-                placeholder="0"
-                value={newServicePrice}
-                onChange={(e) => setNewServicePrice(e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-3 mt-4">
-            <Button variant="outline" onClick={() => setIsServiceModalOpen(false)}>Cancel</Button>
-            <Button className="bg-purple-600 hover:bg-purple-700 text-white" onClick={confirmAddCustomService}>Add Service</Button>
-          </div>
+      <ServiceUnitModal
+        isOpen={isServiceModalOpen}
+        onClose={() => {
+          setIsServiceModalOpen(false);
+          setEditingService(null);
+        }}
+        initialService={editingService}
+        onSave={handleSaveServiceUnit}
+      />
+
+      <Dialog open={!!serviceToDelete} onOpenChange={(open) => !open && setServiceToDelete(null)}>
+        <DialogContent className="sm:max-w-[400px] bg-card border-border">
+          <DialogHeader>
+            <DialogTitle>Remove Service Unit</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Are you sure you want to remove <strong className="text-foreground">{serviceToDelete?.name}</strong> (₹{serviceToDelete?.price.toLocaleString('en-IN')}) from this bill?
+          </p>
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setServiceToDelete(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={confirmRemoveCustomService}>Remove Service</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       </DialogContent>

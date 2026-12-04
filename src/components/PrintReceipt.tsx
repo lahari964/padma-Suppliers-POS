@@ -122,17 +122,40 @@ export const PrintReceipt = ({ bill }: { bill: Bill }) => {
         )}
 
         {bill.customServices && bill.customServices.length > 0 && (
-          <div className="mb-4">
-            <h4 className="font-bold border-b-2 border-black mb-1 uppercase text-center text-xs pb-1">Services & Decorations</h4>
-            <table className="w-full text-left text-sm mb-2">
-              <tbody>
-                {bill.customServices.map((service, idx) => (
-                  <tr key={idx}>
-                    <td className="py-1 px-1 font-semibold">{service.name}</td>
-                    <td className="py-1 px-1 text-right font-semibold">₹{service.price}</td>
-                  </tr>
-                ))}
-              </tbody>
+          <div className="mb-4 border-t border-dashed border-black pt-2">
+            <h4 className="font-bold border-b border-dashed border-black mb-1 uppercase text-center text-xs pb-1">Services & Decorations</h4>
+            <table className="w-full text-left text-[11px] border-collapse">
+              <thead>
+                <tr className="border-b border-dashed border-black">
+                  <th className="py-1 pr-1">Service / Item</th>
+                  <th className="py-1 px-1 text-center">Qty</th>
+                  <th className="py-1 pl-1 text-right">Amt</th>
+                </tr>
+              </thead>
+              {bill.customServices.map((service, idx) => {
+                const serviceItems = service.items && service.items.length > 0 ? service.items : [];
+                return (
+                  <tbody key={service.id || idx}>
+                    <tr className={serviceItems.length === 0 ? 'border-b border-dashed border-black' : ''}>
+                      <td className="pt-1.5 pb-0.5 pr-1 font-bold">{service.name}</td>
+                      <td className="pt-1.5 pb-0.5 px-1 text-center"></td>
+                      <td className="pt-1.5 pb-0.5 pl-1 text-right font-bold whitespace-nowrap">
+                        ₹{service.price.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                    {serviceItems.map((subItem, subIdx) => (
+                      <tr
+                        key={subIdx}
+                        className={subIdx === serviceItems.length - 1 ? 'border-b border-dashed border-black' : ''}
+                      >
+                        <td className="py-0.5 pr-1 pl-2">- {subItem.name}</td>
+                        <td className="py-0.5 px-1 text-center whitespace-nowrap">{subItem.qty || '—'}</td>
+                        <td className="py-0.5 pl-1"></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                );
+              })}
             </table>
           </div>
         )}
@@ -297,23 +320,58 @@ export const PrintReceipt = ({ bill }: { bill: Bill }) => {
 
       {/* Services & Decorations Section */}
       {bill.customServices && bill.customServices.length > 0 && (
-        <div className="mt-6 mb-4 break-inside-avoid">
+        <div className="mt-6 mb-4">
           <h4 className="font-bold border-b-2 border-black mb-2 pb-1 text-lg">Services & Decorations</h4>
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-gray-100/50">
+          <table className="w-full text-left border-collapse text-sm border border-gray-300">
+            <thead className="bg-gray-100/80">
               <tr className="border-b-2 border-black">
-                <th className="py-2 px-1 font-bold w-3/4">Service Name</th>
-                <th className="py-2 px-1 font-bold text-right w-1/4">Amount</th>
+                <th className="py-2 px-3 font-bold border-r border-gray-300 w-[60%]">Service / Item</th>
+                <th className="py-2 px-2 font-bold text-center border-r border-gray-300 w-[20%]">Qty</th>
+                <th className="py-2 px-3 font-bold text-right w-[20%]">Amount</th>
               </tr>
             </thead>
-            <tbody>
-              {bill.customServices.map((service, idx) => (
-                <tr key={idx} className="border-b border-gray-200">
-                  <td className="py-3 px-1 font-medium">{service.name}</td>
-                  <td className="py-3 px-1 text-right font-bold">₹{service.price.toLocaleString('en-IN')}</td>
-                </tr>
-              ))}
-            </tbody>
+            {bill.customServices.map((service, idx) => {
+              const serviceItems = service.items && service.items.length > 0 ? service.items : [];
+              if (serviceItems.length === 0) {
+                return (
+                  <tbody key={service.id || idx} className="break-inside-avoid">
+                    <tr className="border-b-2 border-gray-400">
+                      <td className="py-2.5 px-3 font-bold border-r border-gray-300">{service.name}</td>
+                      <td className="py-2.5 px-2 text-center text-gray-500 border-r border-gray-300">—</td>
+                      <td className="py-2.5 px-3 text-right font-bold">₹{service.price.toLocaleString('en-IN')}</td>
+                    </tr>
+                  </tbody>
+                );
+              }
+
+              return (
+                <tbody key={service.id || idx} className="break-inside-avoid">
+                  <tr className="border-b border-gray-200 bg-gray-50/60">
+                    <td className="py-2 px-3 font-bold border-r border-gray-300">{service.name}</td>
+                    <td className="py-2 px-2 text-center border-r border-gray-300"></td>
+                    <td
+                      rowSpan={serviceItems.length + 1}
+                      className="py-2.5 px-3 text-right font-bold align-middle border-b-2 border-gray-400 bg-white whitespace-nowrap"
+                    >
+                      ₹{service.price.toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                  {serviceItems.map((subItem, subIdx) => {
+                    const isLast = subIdx === serviceItems.length - 1;
+                    return (
+                      <tr key={subIdx} className={isLast ? 'border-b-2 border-gray-400' : 'border-b border-gray-200'}>
+                        <td className="py-1.5 px-3 pl-6 text-gray-800 border-r border-gray-300">
+                          • {subItem.name}
+                        </td>
+                        <td className="py-1.5 px-2 text-center font-medium text-gray-800 border-r border-gray-300">
+                          {subItem.qty || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              );
+            })}
           </table>
         </div>
       )}

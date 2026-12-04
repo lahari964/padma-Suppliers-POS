@@ -2,7 +2,9 @@ export type InventoryItem = { id: string; name: string; price: number; category:
 
 export type StagedItem = { inventoryId: string; name: string; price: number; qty: number };
 
-export type CustomService = { id: string; name: string; price: number; };
+export type CustomServiceItem = { name: string; qty: string };
+
+export type CustomService = { id: string; name: string; price: number; items?: CustomServiceItem[] };
 
 export type BillItem = {
   id: string;

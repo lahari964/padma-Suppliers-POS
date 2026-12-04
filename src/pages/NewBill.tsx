@@ -13,7 +13,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { TimePicker } from '@/components/ui/time-picker';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { ServiceUnitModal, ServiceUnitsTable } from '../components/ServiceUnitModal';
 
 const getCategoryIcon = (category: string) => {
   switch (category?.toLowerCase()) {
@@ -47,8 +47,7 @@ export default function NewBill() {
   const [notes, setNotes] = useState('');
   const [customServices, setCustomServices] = useState<CustomService[]>([]);
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
-  const [newServiceName, setNewServiceName] = useState('');
-  const [newServicePrice, setNewServicePrice] = useState('');
+  const [editingService, setEditingService] = useState<CustomService | null>(null);
   
   const [stagedItems, setStagedItems] = useState<StagedItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -76,7 +75,8 @@ export default function NewBill() {
         if (parsed.referral) setReferral(parsed.referral);
         if (parsed.notes) setNotes(parsed.notes);
         if (parsed.stagedItems) setStagedItems(parsed.stagedItems);
-        if (parsed.stagedItems?.length > 0 || parsed.customerName) {
+        if (parsed.customServices) setCustomServices(parsed.customServices);
+        if (parsed.stagedItems?.length > 0 || parsed.customServices?.length > 0 || parsed.customerName) {
           toast.success('Draft restored automatically.');
         }
       } catch (e) {
@@ -88,13 +88,13 @@ export default function NewBill() {
 
   useEffect(() => {
     if (!draftLoaded) return;
-    const draft = { customerName, mobile, address, eventDate, eventTime, expectedReturnDate, transportation, coolie, advance, discount, referral, notes, stagedItems };
-    if (customerName || mobile || stagedItems.length > 0) {
+    const draft = { customerName, mobile, address, eventDate, eventTime, expectedReturnDate, transportation, coolie, advance, discount, referral, notes, stagedItems, customServices };
+    if (customerName || mobile || stagedItems.length > 0 || customServices.length > 0) {
       localStorage.setItem('sadma_newbill_draft', JSON.stringify(draft));
     } else {
       localStorage.removeItem('sadma_newbill_draft');
     }
-  }, [customerName, mobile, address, eventDate, eventTime, expectedReturnDate, transportation, coolie, advance, discount, referral, notes, stagedItems, draftLoaded]);
+  }, [customerName, mobile, address, eventDate, eventTime, expectedReturnDate, transportation, coolie, advance, discount, referral, notes, stagedItems, customServices, draftLoaded]);
 
   const groupedInventory = useMemo(() => {
     const filtered = inventory.filter(item => 
@@ -455,43 +455,25 @@ export default function NewBill() {
               <Button 
                 variant="outline"
                 size="sm" 
-                onClick={() => setIsServiceModalOpen(true)} 
+                onClick={() => {
+                  setEditingService(null);
+                  setIsServiceModalOpen(true);
+                }} 
                 className="w-full sm:w-auto gap-2 border-purple-200 text-purple-700 bg-purple-50/50 hover:bg-purple-100 hover:text-purple-800 hover:border-purple-300 active:scale-95 transition-all duration-200 shadow-sm hover:shadow-md dark:border-purple-800 dark:text-purple-300 dark:hover:bg-purple-900/50 dark:hover:text-purple-200 dark:bg-purple-950/30 font-semibold"
               >
-                <Plus className="w-4 h-4 text-purple-500 dark:text-purple-400" /> Add Custom Service
+                <Plus className="w-4 h-4 text-purple-500 dark:text-purple-400" /> Add Service Unit
               </Button>
             </div>
-            {customServices.length > 0 && (
-              <div className="bg-card border border-border rounded-xl overflow-hidden">
-                <Table>
-                  <TableBody ref={servicesParent}>
-                    {customServices.map((service) => (
-                      <TableRow key={service.id}>
-                        <TableCell className="font-medium">{service.name}</TableCell>
-                        <TableCell className="w-32 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <span className="text-muted-foreground">₹</span>
-                            <Input 
-                              type="number" 
-                              min="0" 
-                              className={`${compactView ? "h-7 text-xs" : "h-8"} w-20 text-right bg-background`} 
-                              value={service.price} 
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) => setCustomServices(prev => prev.map(s => s.id === service.id ? { ...s, price: Number(e.target.value) } : s))}
-                            />
-                          </div>
-                        </TableCell>
-                        <TableCell className="w-16 text-center">
-                          <Button variant="ghost" size="icon" onClick={() => setCustomServices(prev => prev.filter(s => s.id !== service.id))} className={`${compactView ? "w-7 h-7" : "w-8 h-8"} text-destructive hover:text-destructive hover:bg-destructive/10`} title="Remove Service">
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
+            <ServiceUnitsTable
+              services={customServices}
+              compact={compactView}
+              animationRef={servicesParent}
+              onEdit={(service) => {
+                setEditingService(service);
+                setIsServiceModalOpen(true);
+              }}
+              onRemove={(id) => setCustomServices(prev => prev.filter(s => s.id !== id))}
+            />
           </div>
         </div>
 
@@ -583,46 +565,22 @@ export default function NewBill() {
         </div>
       </div>
 
-      <Dialog open={isServiceModalOpen} onOpenChange={setIsServiceModalOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>Add Custom Service</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-2">
-              <Label>Service Name</Label>
-              <Input
-                placeholder="e.g. Flower Decoration"
-                value={newServiceName}
-                onChange={(e) => setNewServiceName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Price (₹)</Label>
-              <Input
-                type="number"
-                min="0"
-                placeholder="0"
-                value={newServicePrice}
-                onChange={(e) => setNewServicePrice(e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsServiceModalOpen(false)}>Cancel</Button>
-            <Button className="bg-purple-600 hover:bg-purple-700 text-white" onClick={() => {
-              if (!newServiceName.trim()) {
-                toast.error('Service name is required');
-                return;
-              }
-              setCustomServices([...customServices, { id: `SRV-${Date.now()}`, name: newServiceName, price: Number(newServicePrice) || 0 }]);
-              setNewServiceName('');
-              setNewServicePrice('');
-              setIsServiceModalOpen(false);
-            }}>Add Service</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ServiceUnitModal
+        isOpen={isServiceModalOpen}
+        onClose={() => {
+          setIsServiceModalOpen(false);
+          setEditingService(null);
+        }}
+        initialService={editingService}
+        onSave={(savedService) => {
+          setCustomServices(prev => {
+            const exists = prev.some(s => s.id === savedService.id);
+            return exists
+              ? prev.map(s => (s.id === savedService.id ? savedService : s))
+              : [...prev, savedService];
+          });
+        }}
+      />
     </div>
   );
 }
